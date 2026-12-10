@@ -1,46 +1,31 @@
 const app = document.querySelector('#app');
-const alphabet = 'ABCDE';
 const exam = Date.parse('2026-12-12T09:00:00+08:00');
 const categories = Object.keys(labels);
 const base = [35,30,15,15,5];
 const storeKey = 'cet4-sprint-v1';
-const empty = {items:{}, drafts:{}, mock:null};
+const empty = {items:{}, drafts:{}, mock:null, favorites:[], custom:[]};
 let state;
-try { state = JSON.parse(localStorage.getItem(storeKey)) || empty; } catch { state = empty; }
+try { state = {...empty,...JSON.parse(localStorage.getItem(storeKey))}; } catch { state = empty; }
 let session = null;
 let view = 'home';
 let timer;
 const button = (action, label, cls='') => `<button class="${cls}" data-action="${action}">${label}</button>`;
-const choices = (correct, alternatives, index) => {
-  const answer = (index * 7 + Math.floor(index / 4)) % 4;
-  const options = [...alternatives];
-  options.splice(answer, 0, correct);
-  return {answer, options};
-};
-const writingGroups = [
-  [0,4,12,19,23,24,28], [1,6,8,14,15,18,21,29], [2,10,16,20,26], [3,7,13,22,27], [5,9,11,17,25]
-];
-const bank = [
-  ...words.map(([word, meaning, synonym], i) => {
-    const useSynonym = i % 3 === 1;
-    const column = useSynonym ? 2 : 1;
-    const alternatives = [...new Set([5,17,31,39,47].map(n=>words[(i+n)%words.length][column]))]
-      .filter(value=>value!==words[i][column]).slice(0,3);
-    return {id:'v'+i, i, cat:'vocab', prompt:word, instruction:useSynonym?'选出最接近的英文意思。':'选出正确的中文释义。',
-      explanation:`${word}：${meaning}。同义表达：${synonym}。`, ...choices(words[i][column],alternatives,i)};
-  }),
-  ...writing.map(([prompt, meaning, explanation], i)=>{
-    const group = writingGroups.find(values=>values.includes(i));
-    const alternatives = group.filter(j=>j!==i).slice(0,3).map(j=>writing[j][1]);
-    return {id:'w'+i,cat:'write',prompt,explanation:`${meaning}。审题线索：${explanation}。`,...choices(meaning,alternatives,i)};
-  }),
-  ...listening.flatMap(([title, script, translation, questions], i)=>questions.map(([prompt,options,answer,location,explanation],j)=>
-    ({id:`l${i}-${j}`,cat:'listen',title,prompt,options,answer,location,explanation,script,translation,audio:`audio/l${i}.mp3`}))),
-  ...reading.flatMap(([title, paragraphs, questions, sentence, grammar], i)=>questions.map(([prompt,options,answer,location,explanation],j)=>
-    ({id:`r${i}-${j}`,cat:'read',title,prompt,options:options || paragraphs.map((_,n)=>alphabet[n]+' 段'),answer,location,explanation,paragraphs,sentence,grammar}))),
-  ...translations.map(([title,prompt,model,explanation],i)=>({id:'t'+i,cat:'translate',title,prompt,model,explanation}))
-].map((item,index)=>({...item,index}));
-const get = id => state.items[id] || {attempts:0, right:0, misses:0, due:0};
+const safe = value => String(value ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+let bank, questionsById;
+function indexBank() {
+  bank = [...builtIn,...state.custom];
+  questionsById = new Map(bank.map(q=>[q.id,q]));
+}
+indexBank();
+let migrated=false;
+for(const stats of Object.values(state.items)){
+  if(!stats.misses || Object.hasOwn(stats,'streak')) continue;
+  // Cleared v1 errors establish only one consecutive correct attempt.
+  stats.streak=stats.due ? 0 : 1;
+  stats.due=stats.due || 1;
+  migrated=true;
+}
+const get = id => state.items[id] || {attempts:0, right:0, misses:0, due:0,streak:0};
 const accuracy = items => {
   const total = items.reduce((sum,q)=>sum+get(q.id).attempts,0);
   const right = items.reduce((sum,q)=>sum+get(q.id).right,0);
@@ -48,14 +33,16 @@ const accuracy = items => {
 };
 const pending = () => bank.filter(q=>get(q.id).due).sort((a,b)=>get(b.id).misses-get(a.id).misses);
 function save() {
-  try { localStorage.setItem(storeKey,JSON.stringify(state)); }
-  catch { document.querySelector('#offline').textContent = '本机存储不可用'; }
+  try { localStorage.setItem(storeKey,JSON.stringify(state)); return true; }
+  catch { document.querySelector('#offline').textContent = '本机存储不可用'; return false; }
 }
 function record(q, right) {
   const old = get(q.id);
+  const streak = right ? (old.due ? (old.streak || 0)+1 : old.streak || 0) : 0;
   state.items[q.id] = {
-    attempts:old.attempts+1, right:old.right+Number(right), misses:old.misses+Number(!right),
-    due:right ? 0 : Date.now()
+    ...old, attempts:old.attempts+1, right:old.right+Number(right), misses:old.misses+Number(!right), streak,
+    due:right ? (streak>=3 ? 0 : old.due) : Date.now(),
+    lastWrong:right ? old.lastWrong || old.due || 0 : Date.now()
   };
   save();
 }
@@ -100,7 +87,7 @@ function home() {
   show('home',`<section class="hero"><p class="tag">目标 425 · 考前抢分模式</p><p>距离考试</p><h1 class="deadline">${countdown()}</h1><p>优先掌握高频考点，集中练习拿分。</p>${button('start','立即刷题','full')}</section>
   <section class="panel stats" aria-label="学习进度"><span><b>${seen}/${bank.length}</b>刷题进度</span><span><b>${score===null?'—':score+'%'}</b>正确率</span><span><b>${pending().length}</b>待复习错题</span></section>
   <section class="panel"><h2>建议复习时间分配</h2><p class="muted">${budget ? `建议安排约 ${budget} 分钟，比例随答题结果更新。` : '以下比例会随答题结果更新。'}</p>${categories.map((cat,i)=>`<div class="plan"><span>${labels[cat]}</span><progress value="${plan[i]}" max="100" aria-label="${labels[cat]} ${plan[i]}%"></progress><strong>${plan[i]}%</strong></div>${budget ? `<small>约 ${budgetMinutes[i]} 分钟</small>` : ''}`).join('')}</section>
-  <section class="panel"><h2>训练入口</h2><div class="grid">${[['vocab','高频刷题'],['listen','听力专项'],['write','作文审题'],['errors','错题重练'],['quick','考前速记'],['mock','限时模拟'],['read','阅读专项'],['translate','翻译专项'],['bed','睡前复习']].map(([a,b])=>button(a,b,'shortcut')).join('')}</div></section>
+  <section class="panel"><h2>训练入口</h2><div class="grid">${[['vocab','高频刷题'],['listen','听力专项'],['write','作文审题'],['errors','错题重练'],['quick','考前速记'],['mock','限时模拟'],['read','阅读专项'],['translate','翻译专项'],['bed','睡前复习'],['sources','真题与官方资料']].map(([a,b])=>button(a,b,'shortcut')).join('')}</div></section>
   <p class="footer muted">原创四级模拟 · 考试倒计时按北京时间 12 月 12 日 09:00 计算</p>`);
   timer=setInterval(()=>{ const display=document.querySelector('.deadline'); if(display) display.textContent=countdown(); },15000);
 }
@@ -109,7 +96,7 @@ function ordered(items) {
     Number(Boolean(get(a.id).attempts))-Number(Boolean(get(b.id).attempts)) || get(b.id).misses-get(a.id).misses);
 }
 function start(items,title,mock=false) {
-  if(!items.length) return;
+  if(!items.length || !items[0]) return;
   session={items,title,index:0,attempts:0,right:0,response:null,mock,added:new Set()};
   question();
 }
@@ -124,12 +111,12 @@ function mockStart() {
     save();
   }
   if(state.mock.deadline<=Date.now()) return results();
-  start(state.mock.ids.map(id=>bank.find(q=>q.id===id)),'限时模拟',true);
+  start(state.mock.ids.map(id=>questionsById.get(id)),'限时模拟',true);
 }
 function results() {
   if(!state.mock) return mockMenu();
   const {ids,answers}=state.mock;
-  const items=ids.map(id=>bank.find(q=>q.id===id));
+  const items=ids.map(id=>questionsById.get(id));
   const rows=categories.map(cat=>{
     const group=items.filter(q=>q.cat===cat);
     return {cat,total:group.length,right:group.filter(q=>answers[q.id]===q.answer).length};
@@ -156,29 +143,44 @@ function question(move=true) {
   const q=session.items[session.index];
   const response=session.response;
   const answered=response!==null;
+  const audio=q.audio ? `<audio controls preload="none" src="${safe(q.audio)}" aria-label="${safe(q.title || q.prompt)}音频"></audio>`
+    : q.cat==='vocab' || q.script ? button('speak','播放发音')+'<span id="speechStatus" class="muted" role="status"></span>' : '';
   const intro=q.cat==='listen'
-    ? `<p class="muted">先预读选项，再播放音频。</p><label for="speed">播放倍速 </label><select id="speed"><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select><audio controls preload="none" src="${q.audio}" aria-label="${q.title}听力音频"></audio>`
-    : q.paragraphs ? `<details open><summary>阅读原文</summary><div class="passage">${q.paragraphs.map((p,i)=>`<p lang="en">${alphabet[i]}. ${answered && i===q.location ? `<mark>${p}</mark>` : p}</p>`).join('')}</div></details>`
-    : q.cat==='vocab' ? `<audio controls preload="none" src="audio/v${q.i}.mp3" aria-label="${q.prompt}发音"></audio><p class="muted">${q.instruction}</p>` : '';
-  const options=q.options ? q.options.map((option,i)=>`<button ${answered?'disabled':''} class="option ${answered&&i===q.answer?'right':answered&&i===response?'wrong':''}" data-action="answer:${i}">${alphabet[i]}. ${option}</button>`).join('') : '';
-  const draft = q.cat==='translate' ? `<label for="draft">写下你的译文</label><textarea id="draft" data-draft="${q.id}" placeholder="输入英文译文，也可先在心里翻译"></textarea>` : '';
+    ? `<p class="muted">先预读选项，再播放音频。</p>${q.audio?'<label for="speed">播放倍速 </label><select id="speed"><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select>':''}${audio}`
+    : q.paragraphs ? `<details open><summary>阅读原文</summary><div class="passage">${q.paragraphs.map((p,i)=>`<p lang="en">${alphabet[i]}. ${answered && i===q.location ? `<mark>${safe(p)}</mark>` : safe(p)}</p>`).join('')}</div></details>`
+    : q.cat==='vocab' ? `${audio}<p class="muted">${safe(q.instruction || '选出正确选项。')}</p>` : '';
+  const options=q.options ? q.options.map((option,i)=>`<button lang="${q.optionLang}" ${answered?'disabled':''} class="option ${answered&&i===q.answer?'right':answered&&i===response?'wrong':''}" data-action="answer:${i}">${alphabet[i]}. ${safe(option)}</button>`).join('') : '';
+  const draft = q.cat==='translate' ? `<label for="draft">写下你的译文</label><textarea id="draft" data-draft="${safe(q.id)}" placeholder="输入英文译文，也可先在心里翻译"></textarea>` : '';
   const right= q.options ? response===q.answer : response==='know';
+  const reasons=q.options ? `<section class="analysis"><h3>逐项解析</h3>
+    <p><strong>题干中译</strong>　${safe(q.promptZh)}</p>
+    <ol class="explanations">${q.options.map((option,i)=>`<li><strong>${alphabet[i]}. ${safe(q.optionsZh[i])} · ${i===q.answer?'正确':'错误'}</strong><p>${safe(q.optionsReasons[i])}</p></li>`).join('')}</ol></section>` : '';
+  const readingNotes=q.paragraphs ? `<p>答案定位　${alphabet[q.location]} 段</p>
+    <details><summary>全文翻译</summary>${q.paragraphTranslations.map((p,i)=>`<p>${alphabet[i]}. ${safe(p)}</p>`).join('')}</details>
+    ${q.keywords?.length?`<details><summary>重点单词与短语</summary><ul>${q.keywords.map(([word,meaning])=>`<li><strong lang="en">${safe(word)}</strong>　${safe(meaning)}</li>`).join('')}</ul></details>`:''}
+    ${q.sentence?`<details><summary>长难句解析</summary><p lang="en">${safe(q.sentence)}</p><p>${safe(q.grammar)}</p></details>`:''}` : '';
   const feedback=answered ? `<div id="feedback" tabindex="-1" class="feedback ${response==='reveal'?'':right?'right':'wrong'}">
   <h3>${q.options ? right?'答对了':response==='unknown'?'已标为不认识':response==='know'?'已标为认识':'正确答案 '+alphabet[q.answer] : '参考译文'}</h3>
-  ${q.model?`<p lang="en">${q.model}</p>`:''}<p>${q.explanation}</p>
-  ${q.script?`<p>答案定位 <mark lang="en">${q.location}</mark></p><details><summary>听力原文与中文翻译</summary><p lang="en">${q.script}</p><p>${q.translation}</p></details>`:''}
-  ${q.sentence?`<details><summary>长难句翻译</summary><p lang="en">${q.sentence}</p><p>${q.grammar}</p></details>`:''}</div>`:'';
+  ${q.model?`<p lang="en">${safe(q.model)}</p>`:''}${q.explanation?`<p>${safe(q.explanation)}</p>`:''}
+  ${q.script?`<p>答案定位 <mark lang="en">${safe(q.location)}</mark></p><details><summary>听力原文与中文翻译</summary><p class="long" lang="en">${safe(q.script)}</p><p class="long">${safe(q.translation)}</p></details>`:''}
+  ${readingNotes}${reasons}</div>`:'';
   const actions = q.cat==='translate' && response==='reveal'
     ? button('judge:know','掌握了','primary')+button('judge:unknown','还需练习')
     : answered ? button('next',session.index===session.items.length-1?'完成本轮':'下一题','primary full')
     : q.cat==='translate' ? button('judge:reveal','查看参考译文','primary full')
-    : q.cat==='vocab'&&!session.mock ? button('judge:know','认识')+button('judge:unknown','不认识') : '';
-  show('question',`<section class="panel"><div class="question-meta"><span>${session.title} · ${session.index+1}/${session.items.length}</span>${session.mock?'<strong id="clock" class="deadline"></strong>':'<span>原创练习</span>'}</div>
-  ${q.title?`<h2>${q.title}</h2>`:''}${intro}<p class="en" lang="${q.cat==='translate'?'zh-CN':'en'}"><strong>${q.prompt}</strong></p>${draft}${options}${feedback}<div class="actions">${actions}</div>
+    : q.cat==='vocab'&&!session.mock&&!get(q.id).due ? button('judge:know','认识')+button('judge:unknown','不认识') : '';
+  const favorite=state.favorites.includes(q.id);
+  show('question',`<section class="panel"><div class="question-meta"><span>${session.title} · ${session.index+1}/${session.items.length}</span>${session.mock?'<strong id="clock" class="deadline"></strong>':`<span>${q.isPastExam?'用户导入真题':q.custom?'自建题':'原创练习'}</span>`}</div>
+  ${q.title?`<h2>${safe(q.title)}</h2>`:''}${q.source?`<p class="muted source-link">来源　${q.sourceUrl?`<a href="${safe(q.sourceUrl)}" target="_blank" rel="noopener noreferrer">${safe(q.source)}</a>`:safe(q.source)}</p>`:''}
+  <div class="row between"><span class="muted">${get(q.id).due?`待复习 · 连续答对 ${get(q.id).streak || 0}/3`:''}</span><button class="favorite" data-action="favorite" aria-pressed="${favorite}">${favorite?'已收藏':'收藏本题'}</button></div>
+  ${intro}<p class="en" lang="${q.cat==='translate'?'zh-CN':'en'}"><strong>${safe(q.prompt)}</strong></p>${draft}${options}${feedback}<div class="actions">${actions}</div>
   ${session.mock?button('finishMock','提前交卷'):''}</section>`,move);
   const field=document.querySelector('#draft');
   if(field) field.value=state.drafts[q.id] || '';
-  if(!move) document.querySelector('#feedback')?.focus();
+  if(!move) {
+    const feedbackPanel=document.querySelector('#feedback');
+    feedbackPanel?.focus();
+  }
   if(session.mock){clock(); if(view==='question') timer=setInterval(clock,250);}
 }
 function answer(response) {
@@ -208,7 +210,26 @@ function nextQuestion() {
   show('done',`<section class="panel"><h1>本轮完成</h1><p>掌握或答对 ${session.right}/${session.attempts} 次 · 待复习 ${pending().length} 题</p><div class="actions">${button('start','继续刷题','primary')}${button('errors','只刷错题')}${button('home','回到首页')}</div></section>`);
 }
 function library() {
-  show('all',`<section class="panel"><h1>专项训练</h1><div class="grid">${categories.map(cat=>button(cat,`${labels[cat]} · ${bank.filter(q=>q.cat===cat).length}题`,'shortcut')).join('')}${button('template','作文模板','shortcut')}${button('translateNotes','翻译句型','shortcut')}${button('mock','限时模拟','shortcut')}</div></section>`);
+  show('all',`<section class="panel"><h1>专项训练</h1><div class="grid">${categories.map(cat=>button(cat,`${labels[cat]} · ${bank.filter(q=>q.cat===cat).length}题`,'shortcut')).join('')}${button('template','作文模板','shortcut')}${button('translateNotes','翻译句型','shortcut')}${button('mock','限时模拟','shortcut')}${button('sources','真题与官方资料','shortcut')}${button('import','添加题目','shortcut')}</div></section>
+  <section class="panel"><h2>练习方式</h2><div class="grid">${button('fresh','新题优先','shortcut')}${button('random','随机刷题','shortcut')}${button('unlearned','未掌握词汇','shortcut')}${button('favorites','收藏题目','shortcut')}</div></section>`);
+}
+function readingMenu() {
+  const options = [['careful','仔细阅读'],['matching','长篇匹配']];
+  show('read',`<section class="panel"><h1>阅读专项</h1><div class="grid">${options.map(([kind,label])=>button('reading:'+kind,label,'shortcut')).join('')}</div></section>`);
+}
+function sources() {
+  const syllabus='https://cet.neea.edu.cn/res/Home/1704/55b02330ac17274664f06d9d3db8249d.pdf';
+  show('sources',`<section class="panel"><h1>真题与官方资料</h1>
+    <p>教育部教育考试院发布的四级笔试样卷、参考答案和评分样例，可在联网时打开。</p>
+    <div class="stack sources">
+      <a href="${syllabus}#page=150" target="_blank" rel="noopener noreferrer">官方四级笔试样卷（2016 年修订版）</a>
+      <a href="${syllabus}#page=162" target="_blank" rel="noopener noreferrer">官方样卷听力录音稿</a>
+      <a href="${syllabus}#page=168" target="_blank" rel="noopener noreferrer">官方样卷参考答案</a>
+      <a href="${syllabus}#page=202" target="_blank" rel="noopener noreferrer">官方作文评分样例</a>
+      <a href="${syllabus}#page=208" target="_blank" rel="noopener noreferrer">官方翻译评分样例</a>
+    </div>
+    <p>内置题库为原创四级模拟题。如你有合法使用的真题，可在「添加题目」里录入题目、年份、场次和来源。导入后会显示「用户导入真题」。</p>
+    ${button('import','添加有来源的题目','primary full')}</section>`);
 }
 function notes() {
   show('quick',`<section class="panel"><h1>考前速记</h1><div class="stack">
@@ -233,13 +254,65 @@ function templates() {
   document.querySelector('#draft').value=state.drafts.essay || '';
 }
 function translationNotes() {
-  show('translateNotes',`<section class="panel"><h1>翻译基础句型</h1>${translations.map(([title,prompt,model,explanation])=>`<details><summary>${title}</summary><p>${prompt}</p><p lang="en">${model}</p><p>${explanation}</p></details>`).join('')}${button('translate','开始翻译','primary full')}</section>`);
+  show('translateNotes',`<section class="panel"><h1>翻译基础句型</h1>${bank.filter(q=>q.cat==='translate').map(({title,prompt,model,explanation})=>`<details><summary>${safe(title || '翻译练习')}</summary><p>${safe(prompt)}</p><p lang="en">${safe(model)}</p><p>${safe(explanation)}</p></details>`).join('')}${button('translate','开始翻译','primary full')}</section>`);
+}
+function linkedQuestion(q, info) {
+  return `<button class="option" data-action="single:${safe(q.id)}"><small>${labels[q.cat]}${info?' · '+info:''}</small><br>${safe(q.prompt)}</button>`;
 }
 function errors() {
   const items=pending();
-  show('errors',`<section class="panel"><h1>错题本</h1><p>${items.length?`待复习 ${items.length} 题，优先练习多次答错的题。`:'目前没有待复习错题。答错或标为不认识后会自动加入。'}</p>
+  const history=bank.filter(q=>get(q.id).misses).sort((a,b)=>(get(b.id).lastWrong || get(b.id).due)-(get(a.id).lastWrong || get(a.id).due));
+  show('errors',`<section class="panel"><h1>错题本</h1><p>${items.length?`待复习 ${items.length} 题，连续答对 3 次后标记为已掌握。`:'目前没有待复习错题。答错或标为不认识后会自动加入。'}</p>
   ${items.length?button('redo','只刷错题','primary full'):button('start','立即刷题','primary full')}
-  ${items.map(q=>`<p><button class="option" data-action="single:${q.index}"><small>${labels[q.cat]} · 累计错 ${get(q.id).misses} 次</small><br>${q.prompt}</button></p>`).join('')}</section>`);
+  ${items.map(q=>linkedQuestion(q,`累计错 ${get(q.id).misses} 次 · 连续答对 ${get(q.id).streak || 0}/3`)).join('')}</section>
+  ${history.length?`<section class="panel"><details><summary>历史错题 · ${history.length} 题</summary>
+  ${history.map(q=>linkedQuestion(q,`${get(q.id).due?'待掌握':'已掌握'} · 累计错 ${get(q.id).misses} 次`)).join('')}</details></section>`:''}`);
+}
+function favorites() {
+  const items=state.favorites.map(id=>questionsById.get(id)).filter(Boolean);
+  show('favorites',`<section class="panel"><h1>收藏题目</h1>${items.length
+    ? button('favoritePractice','练习收藏','primary full')+items.map(q=>linkedQuestion(q,'')).join('')
+    : '<p>答题时可点击「收藏本题」，在这里集中复习。</p>'}</section>`);
+}
+function toggleFavorite() {
+  const q=session.items[session.index];
+  const active=state.favorites.includes(q.id);
+  state.favorites=active ? state.favorites.filter(id=>id!==q.id) : [...state.favorites,q.id];
+  save();
+  const control=document.querySelector('.favorite');
+  control.setAttribute('aria-pressed',String(!active));
+  control.textContent=active?'收藏本题':'已收藏';
+}
+function speak() {
+  const status=document.querySelector('#speechStatus');
+  const q=session.items[session.index];
+  if(!('speechSynthesis' in window)) {status.textContent='此浏览器无法朗读。';return;}
+  const utterance=new SpeechSynthesisUtterance(q.script || q.prompt);
+  utterance.lang='en-US';
+  utterance.onstart=()=>status.textContent='';
+  utterance.onerror=()=>status.textContent='无法朗读，请检查设备英语语音是否可用。';
+  speechSynthesis.cancel();
+  speechSynthesis.speak(utterance);
+}
+function shuffle(items) {
+  const copy=[...items];
+  for(let i=copy.length-1;i>0;i--){
+    const position=Math.floor(Math.random()*(i+1));
+    [copy[i],copy[position]]=[copy[position],copy[i]];
+  }
+  return copy;
+}
+function freshBatch() {
+  const unseen=bank.filter(q=>!get(q.id).attempts);
+  const items=unseen.length ? unseen : bank;
+  const picks=categories.flatMap(cat=>items.filter(q=>q.cat===cat)
+    .sort((a,b)=>Number(Boolean(b.fresh))-Number(Boolean(a.fresh))).slice(0,3));
+  start(picks,'新题优先');
+}
+function unlearned() {
+  const items=ordered(bank.filter(q=>q.cat==='vocab'&&(get(q.id).due || !get(q.id).right)));
+  if(items.length) start(items.slice(0,30),'未掌握词汇');
+  else show('vocab',`<section class="panel"><h1>未掌握词汇</h1><p>词汇已全部练过，当前没有待掌握词汇。</p>${button('vocab','复习词汇','primary full')}</section>`);
 }
 document.addEventListener('click',event=>{
   const action=event.target.closest('button[data-action]')?.dataset.action;
@@ -248,8 +321,12 @@ document.addEventListener('click',event=>{
   const routes={
     home,all:library,errors,quick:notes,template:templates,translateNotes:translationNotes,
     answer:()=>answer(Number(value)),judge:()=>answer(value),next:nextQuestion,
-    redo:()=>start(ordered(pending()),'错题重练'),single:()=>start([bank[Number(value)]],'错题重练'),
+    redo:()=>start(ordered(pending()),'错题重练'),single:()=>start([questionsById.get(value)],view==='favorites'?'收藏题目':view==='import'?'自建题':'错题重练'),
     mock:mockMenu,mockStart,finishMock:results,
+    sources, import:manageQuestions, favorites, favorite:toggleFavorite, fresh:freshBatch, unlearned, speak,
+    random:()=>start(shuffle(bank).slice(0,15),'随机刷题'),
+    favoritePractice:()=>start(state.favorites.map(id=>questionsById.get(id)).filter(Boolean),'收藏题目'),
+    reading:()=>start(ordered(bank.filter(q=>q.kind===value)),value==='matching'?'长篇匹配':'仔细阅读'),
     start:()=>{
       const picks=categories.map((cat,i)=>({cat,weight:distribution()[i]})).sort((a,b)=>b.weight-a.weight);
       const items=picks.flatMap(({cat},i)=>ordered(bank.filter(q=>q.cat===cat)).slice(0,[3,3,2,1,1][i]));
@@ -261,8 +338,10 @@ document.addEventListener('click',event=>{
     }
   };
   if(categories.includes(name)){
+    if(name==='read') return readingMenu();
     if(name==='write'||name==='translate'){
-      show(name,`<section class="panel"><h1>${labels[name]}</h1><p>${name==='write'?'30 道审题训练，覆盖议论文、建议、通知、邮件与叙事。':'8 个常见主题，先试译，再按参考译文自评。'}</p><div class="actions">${button('practice:'+name,'开始专项','primary')}${button(name==='write'?'template':'translateNotes',name==='write'?'作文模板':'基础句型')}</div></section>`);
+      const total=bank.filter(q=>q.cat===name).length;
+      show(name,`<section class="panel"><h1>${labels[name]}</h1><p>${name==='write'?`${total} 道审题训练，覆盖议论文、建议、通知、邮件与叙事。`:`${total} 道翻译练习，先试译，再按参考译文自评。`}</p><div class="actions">${button('practice:'+name,'开始专项','primary')}${button(name==='write'?'template':'translateNotes',name==='write'?'作文模板':'基础句型')}</div></section>`);
     }else start(ordered(bank.filter(q=>q.cat===name)),labels[name]);
   }else if(name==='practice'&&categories.includes(value)) start(ordered(bank.filter(q=>q.cat===value)),labels[value]);
   else routes[name]?.();
@@ -274,6 +353,7 @@ document.addEventListener('input',event=>{
   const id=event.target.dataset.draft;
   if(id){state.drafts[id]=event.target.value;save();}
 });
+if(migrated) save();
 home();
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready)

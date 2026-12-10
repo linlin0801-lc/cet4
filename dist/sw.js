@@ -1,7 +1,9 @@
-const cacheId = 'cet4-sprint-v1';
-const assets = ['./','index.html','style.css','bank.js','app.js','manifest.webmanifest','icon-192.png','icon-512.png',
+const cacheId = 'cet4-sprint-v2';
+const assets = ['./','index.html','style.css?v=2','manifest.webmanifest','icon-192.png','icon-512.png',
+  ...['bank','legacy-details','extra-vocab','extra-writing','extra-listening','extra-reading','extra-matching','questions','import','app'].map(name=>name+'.js?v=2'),
   ...Array.from({length:5},(_,i)=>`audio/l${i}.mp3`),
-  ...Array.from({length:60},(_,i)=>`audio/v${i}.mp3`)];
+  ...Array.from({length:60},(_,i)=>`audio/v${i}.mp3`),
+  ...Array.from({length:20},(_,i)=>`audio/lx${String(i+1).padStart(2,'0')}.mp3`)];
 self.addEventListener('install', event=>{
   event.waitUntil(caches.open(cacheId).then(cache=>cache.addAll(assets)).then(()=>self.skipWaiting()));
 });

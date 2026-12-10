@@ -18,10 +18,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          node --check dist/bank.js
-          node --check dist/app.js
-          node --check dist/sw.js
+      - name: Check scripts and question bank
+        run: |
+          for script in dist/*.js; do node --check "$script" || exit; done
+          node scripts/check-bank.cjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
