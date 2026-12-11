@@ -1,12 +1,12 @@
-const cacheId = 'cet4-sprint-v4';
-const assets = ['./','index.html','style.css?v=4','manifest.webmanifest','icon-192.png','icon-512.png',
-  ...['bank','legacy-details','extra-vocab','extra-writing','extra-listening','extra-reading','extra-matching','reading-focus','questions','import','coach','exam-format','exam-catalog','exam-study-notes','exam','app'].map(name=>name+'.js?v=4'),
+const cacheId = 'cet4-sprint-v5';
+const assets = ['./','index.html','style.css?v=5','manifest.webmanifest','icon-192.png','icon-512.png',
+  ...['bank','legacy-details','extra-vocab','extra-writing','extra-listening','extra-reading','extra-matching','reading-focus','questions','import','coach','exam-format','exam-catalog','exam-study-notes','exam','app'].map(name=>name+'.js?v=5'),
   'vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs',
   ...Array.from({length:5},(_,i)=>`audio/l${i}.mp3`),
   ...Array.from({length:60},(_,i)=>`audio/v${i}.mp3`),
   ...Array.from({length:20},(_,i)=>`audio/lx${String(i+1).padStart(2,'0')}.mp3`)];
 self.addEventListener('install', event=>{
-  event.waitUntil(caches.open(cacheId).then(cache=>cache.addAll(assets)).then(()=>self.skipWaiting()));
+  event.waitUntil(caches.open(cacheId).then(cache=>cache.addAll(assets.map(file=>new Request(file,{cache:'reload'})))).then(()=>self.skipWaiting()));
 });
 self.addEventListener('activate',event=>{
   event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('cet4-sprint-')&&key!==cacheId).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));

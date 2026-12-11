@@ -123,15 +123,21 @@ async function validateCache(html, scripts, audio) {
       skipWaiting() {},
       clients: { claim() {} }
     },
+    Request: class {
+      constructor(file, options) {
+        assert.equal(options.cache,'reload','Installation must fetch the current deployment');
+        this.url = new URL(file, origin).href;
+      }
+    },
     caches: {
-      async keys() { return ['cet4-sprint-v1', 'cet4-sprint-v2', 'cet4-sprint-v3', activeCache, 'unrelated-cache']; },
+      async keys() { return ['cet4-sprint-v1', 'cet4-sprint-v2', 'cet4-sprint-v3', 'cet4-sprint-v4', activeCache, 'unrelated-cache']; },
       async delete(cache) { deleted.push(cache); },
       async open(cache) {
         activeCache = cache;
         return {
           async addAll(files) {
             for (const file of files) {
-              const url = new URL(file, origin);
+              const url = new URL(file.url, origin);
               const path = relative(url);
               const item = statSync(join(dist, path || 'index.html'));
               assert.ok(item.isFile() && item.size > 0, 'Missing cache file ' + path);
@@ -160,7 +166,7 @@ async function validateCache(html, scripts, audio) {
   let activation;
   handlers.get('activate')({ waitUntil(promise) { activation = promise; } });
   await activation;
-  assert.deepEqual(deleted, ['cet4-sprint-v1', 'cet4-sprint-v2', 'cet4-sprint-v3'], 'Only the obsolete app cache should be removed');
+  assert.deepEqual(deleted, ['cet4-sprint-v1', 'cet4-sprint-v2', 'cet4-sprint-v3', 'cet4-sprint-v4'], 'Only the obsolete app cache should be removed');
   console.log('Offline cache includes ' + assets.size + ' verified resources.');
 }
 
