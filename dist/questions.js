@@ -38,11 +38,34 @@ function vocabQuestions(entries, fresh) {
   });
 }
 function readingQuestions(group, fresh, kind) {
-  return group.questions.map((q,i)=>{
-    const {questions, ...passage} = group;
-    const options = q.options || group.paragraphs.map((_,n)=>alphabet[n]+' 段');
-    return {...passage, ...q, id:q.id || group.id+'-'+(i+1), cat:'read', fresh, options, kind,
-      optionsZh:q.optionsZh || options, optionLang:q.options?'en':'zh-CN'};
+  const {questions,...passage}=group;
+  return questions.map((q,i)=>{
+    const options=q.options || group.paragraphs.map((_,n)=>alphabet[n]+' 段');
+    const id=q.id || group.id+'-'+(i+1);
+    const focus=q.focus || focusById.get(id);
+    return {...passage,...q,id,groupId:group.id,cat:'read',fresh,options,kind,focus,
+      optionsZh:q.optionsZh || options,optionLang:q.options?'en':'zh-CN'};
+  });
+}
+function completeMatching(group,i) {
+  const questions=matchingAdditions[i].map(([prompt,promptZh,answer,correctReason])=>({
+    prompt,promptZh,answer,location:answer,correctReason,
+    optionsReasons:group.passageParagraphTopics.map((topic,n)=>n===answer?correctReason:
+      `本段侧重「${topic}」。题句的信息在 ${alphabet[answer]} 段。`)
+  }));
+  return readingQuestions({...group,questions:[...group.questions,...questions]},true,'matching');
+}
+function focusQuestions(rows,type,kind) {
+  return rows.flatMap(([passageNumber,location,indices,prompt,promptZh,original,equivalent,...rows])=>{
+    const group=extraReading[passageNumber-1];
+    const id=kind+'-'+passageNumber;
+    const correct=(passageNumber+1)%4;
+    const options=[...rows.slice(1)];
+    options.splice(correct,0,rows[0]);
+    const details=options.map(row=>row.split('|'));
+    return readingQuestions({...group,questions:[{id,prompt,promptZh,location,answer:correct,
+      options:details.map(x=>x[0]),optionsZh:details.map(x=>x[1]),optionsReasons:details.map(x=>x[2]),
+      focus:{type,original,equivalent,evidenceIndices:[...indices].map(n=>Number(n)-1)}}]},true,kind);
   });
 }
 function listeningQuestions(group, fresh) {
@@ -88,6 +111,8 @@ const builtIn = [
   ...extraWriting.map(q=>({...q,cat:'write',fresh:true,optionLang:'zh-CN'})),
   ...extraListening.flatMap(group=>listeningQuestions(group,true)),
   ...extraReading.flatMap(group=>readingQuestions(group,true,'careful')),
-  ...extraMatching.flatMap(group=>readingQuestions(group,true,'matching')),
+  ...extraMatching.flatMap(completeMatching),
+  ...focusQuestions(attitudeRows,'A','attitude'),
+  ...focusQuestions(synonymRows,'S','paraphrase'),
   ...extraTranslations.map(q=>({...q,cat:'translate',fresh:true}))
 ];

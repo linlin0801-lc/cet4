@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "四级48小时冲刺",
-  "short_name": "四级冲刺",
+  "name": "CET-4 425分个人冲刺训练系统",
+  "short_name": "CET-4 425冲刺",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

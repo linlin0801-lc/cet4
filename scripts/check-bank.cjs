@@ -16,7 +16,7 @@ function validateBank(html) {
   const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(match => match[1]);
   const dataScripts = [
     'bank.js', 'legacy-details.js', 'extra-vocab.js', 'extra-writing.js',
-    'extra-listening.js', 'extra-reading.js', 'extra-matching.js', 'questions.js'
+    'extra-listening.js', 'extra-reading.js', 'extra-matching.js', 'reading-focus.js', 'questions.js'
   ];
   assert.deepEqual(scripts.slice(0, dataScripts.length).map(relative), dataScripts,
     'Data scripts must load in dependency order');
@@ -99,6 +99,15 @@ function validateBank(html) {
   assert.equal(counts.write, 80, 'Total writing prompts');
   assert.equal(counts.translate, 28, 'Total translation exercises');
   assert.equal(new Set(extraListening.map(group => group.audio)).size, 20, 'Each new listening set needs its own audio');
+  for (let i = 1; i <= 10; i++) {
+    const group = 'match-' + String(i).padStart(2, '0');
+    assert.equal(builtIn.filter(q=>q.groupId===group && q.kind==='matching').length, 10, group);
+  }
+  for (const q of builtIn.filter(q=>['careful','attitude','paraphrase'].includes(q.kind))) {
+    assert.ok(q.focus && present(q.focus.original) && present(q.focus.equivalent), q.id + ' needs a verified paraphrase pair');
+    const sentenceCount = vm.runInContext('splitSentences', context)(q.paragraphs[q.location]).length;
+    assert.ok(q.focus.evidenceIndices.every(i=>i>=0 && i<sentenceCount), q.id + ' evidence out of range');
+  }
   return { scripts, audio, counts };
 }
 
@@ -115,7 +124,7 @@ async function validateCache(html, scripts, audio) {
       clients: { claim() {} }
     },
     caches: {
-      async keys() { return ['cet4-sprint-v1', activeCache, 'unrelated-cache']; },
+      async keys() { return ['cet4-sprint-v1', 'cet4-sprint-v2', activeCache, 'unrelated-cache']; },
       async delete(cache) { deleted.push(cache); },
       async open(cache) {
         activeCache = cache;
@@ -151,7 +160,7 @@ async function validateCache(html, scripts, audio) {
   let activation;
   handlers.get('activate')({ waitUntil(promise) { activation = promise; } });
   await activation;
-  assert.deepEqual(deleted, ['cet4-sprint-v1'], 'Only the obsolete app cache should be removed');
+  assert.deepEqual(deleted, ['cet4-sprint-v1', 'cet4-sprint-v2'], 'Only the obsolete app cache should be removed');
   console.log('Offline cache includes ' + assets.size + ' verified resources.');
 }
 
