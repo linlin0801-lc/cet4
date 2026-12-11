@@ -1,6 +1,7 @@
-const cacheId = 'cet4-sprint-v3';
-const assets = ['./','index.html','style.css?v=3','manifest.webmanifest','icon-192.png','icon-512.png',
-  ...['bank','legacy-details','extra-vocab','extra-writing','extra-listening','extra-reading','extra-matching','reading-focus','questions','import','coach','app'].map(name=>name+'.js?v=3'),
+const cacheId = 'cet4-sprint-v4';
+const assets = ['./','index.html','style.css?v=4','manifest.webmanifest','icon-192.png','icon-512.png',
+  ...['bank','legacy-details','extra-vocab','extra-writing','extra-listening','extra-reading','extra-matching','reading-focus','questions','import','coach','exam-format','exam-catalog','exam-study-notes','exam','app'].map(name=>name+'.js?v=4'),
+  'vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs',
   ...Array.from({length:5},(_,i)=>`audio/l${i}.mp3`),
   ...Array.from({length:60},(_,i)=>`audio/v${i}.mp3`),
   ...Array.from({length:20},(_,i)=>`audio/lx${String(i+1).padStart(2,'0')}.mp3`)];

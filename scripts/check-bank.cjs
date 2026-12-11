@@ -124,7 +124,7 @@ async function validateCache(html, scripts, audio) {
       clients: { claim() {} }
     },
     caches: {
-      async keys() { return ['cet4-sprint-v1', 'cet4-sprint-v2', activeCache, 'unrelated-cache']; },
+      async keys() { return ['cet4-sprint-v1', 'cet4-sprint-v2', 'cet4-sprint-v3', activeCache, 'unrelated-cache']; },
       async delete(cache) { deleted.push(cache); },
       async open(cache) {
         activeCache = cache;
@@ -160,7 +160,7 @@ async function validateCache(html, scripts, audio) {
   let activation;
   handlers.get('activate')({ waitUntil(promise) { activation = promise; } });
   await activation;
-  assert.deepEqual(deleted, ['cet4-sprint-v1', 'cet4-sprint-v2'], 'Only the obsolete app cache should be removed');
+  assert.deepEqual(deleted, ['cet4-sprint-v1', 'cet4-sprint-v2', 'cet4-sprint-v3'], 'Only the obsolete app cache should be removed');
   console.log('Offline cache includes ' + assets.size + ' verified resources.');
 }
 

@@ -118,13 +118,13 @@ function finishDrill(mode) {
   const items=round.ids.map(id=>questionsById.get(id));
   const done=items.filter(q=>Object.hasOwn(round.answers,q.id));
   const correct=done.filter(q=>round.answers[q.id]===q.answer);
-  const label=mode==='careful'?'仔细阅读':'长篇匹配';
+  const label=mode==='past'?'历年卷限时':mode==='careful'?'仔细阅读':'长篇匹配';
   const wrong=done.filter(q=>round.answers[q.id]!==q.answer);
   const skipped=items.filter(q=>!Object.hasOwn(round.answers,q.id));
   show('drillDone',`<section class="panel"><h1>${label} · 本轮结果</h1>
     <p>答对 <strong>${correct.length}/${items.length}</strong> · 已答 ${done.length} 题 · 未答 ${skipped.length} 题</p>
     <p>已答题正确率 ${done.length?Math.round(correct.length/done.length*100)+'%':'—'}</p>
-    <div class="actions">${button('drill:'+mode,'开始下一组','primary')}${button('errors','打开错题本')}${button('sprint','回今晚计划')}</div>
+    <div class="actions">${mode==='past'?button('exam','回真题题库','primary'):button('drill:'+mode,'开始下一组','primary')}${button('errors','打开错题本')}${button('sprint','回今晚计划')}</div>
     ${wrong.length?`<details><summary>本轮错题 · ${wrong.length}</summary>${wrong.map(q=>linkedQuestion(q,'')).join('')}</details>`:''}
     ${skipped.length?`<details><summary>未答题 · ${skipped.length}</summary>${skipped.map(q=>linkedQuestion(q,'')).join('')}</details>`:''}</section>`);
 }
@@ -192,6 +192,10 @@ function openPassage(index) {
 }
 function highlightedParagraph(q,text,index,answered) {
   if(!answered || index!==q.location) return safe(text);
+  if(q.evidence){
+    const start=text.indexOf(q.evidence);
+    if(start>=0) return safe(text.slice(0,start))+`<mark id="evidence">${safe(q.evidence)}</mark>`+safe(text.slice(start+q.evidence.length));
+  }
   if(!q.focus) return `<mark id="evidence">${safe(text)}</mark>`;
   const selected=new Set(q.focus.evidenceIndices);
   return splitSentences(text).map((sentence,i)=>selected.has(i)
@@ -201,16 +205,18 @@ function highlightedParagraph(q,text,index,answered) {
 function readingPassage(q,answered) {
   return `<details id="readingPassage" open><summary>阅读原文</summary>
     <div class="paragraph-jump" aria-label="原文和题目导航">${button('backQuestion','去题目')}${q.paragraphs.map((_,i)=>button('paragraph:'+i,alphabet[i]+' 段')).join('')}</div>
-    <div class="passage">${q.paragraphs.map((p,i)=>`<p id="para-${i}" lang="en"><strong>${alphabet[i]}.</strong> ${highlightedParagraph(q,p,i,answered)}</p>`).join('')}</div>
+    <div class="passage">${q.paragraphs.map((p,i)=>`<p id="para-${i}" lang="en"><strong>${alphabet[i]}.</strong> ${highlightedParagraph(q,p,i,answered)}</p>${q.past&&answered&&state.examBilingual&&q.paragraphTranslations[i]?`<p class="muted">${safe(q.paragraphTranslations[i])}</p>`:''}`).join('')}</div>
     ${button('backQuestion','回到题目','full')}</details>`;
 }
 function evidenceNotes(q) {
+  if(!Number.isInteger(q.location)) return q.past?'<p>尚无可核对的原文定位。</p>':'';
   const evidence=q.focus ? splitSentences(q.paragraphs[q.location]).filter((_,i)=>q.focus.evidenceIndices.includes(i)).join(' ') : '';
   return `<div class="evidence"><h3>原文定位 · ${alphabet[q.location]} 段</h3>
     ${evidence?`<p lang="en"><mark>${safe(evidence)}</mark></p>`:''}
     <h3>${q.focus?.type==='I'||q.focus?.type==='M'||q.focus?.type==='A'?'原文依据与选项':'关键词与同义替换'}</h3>
     ${q.focus?`<p lang="en"><strong>${safe(q.focus.original)}</strong> → <strong>${safe(q.focus.equivalent)}</strong></p>`:`<p>题句 <strong lang="en">${safe(q.prompt)}</strong></p>`}
-    <p>${safe(q.optionsReasons[q.answer])}</p>${button('paragraph:evidence','跳回高亮原文')}</div>`;
+    ${q.synonym?`<p>${safe(q.synonym)}</p>`:''}
+    ${q.optionsReasons[q.answer]?`<p>${safe(q.optionsReasons[q.answer])}</p>`:''}${button('paragraph:evidence','跳回高亮原文')}</div>`;
 }
 
 const writingSignals = [

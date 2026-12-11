@@ -3,7 +3,7 @@ const exam = Date.parse('2026-12-12T09:00:00+08:00');
 const categories = Object.keys(labels);
 const base = [35,30,15,15,5];
 const storeKey = 'cet4-sprint-v1';
-const empty = {items:{}, drafts:{}, mock:null, favorites:[], custom:[], drills:{}, sprintSeen:{}, savedTerms:[]};
+const empty = {items:{}, drafts:{}, mock:null, favorites:[], custom:[], drills:{}, sprintSeen:{}, savedTerms:[], pastPapers:[], examBilingual:true};
 let state;
 try { state = {...empty,...JSON.parse(localStorage.getItem(storeKey))}; } catch { state = empty; }
 let session = null;
@@ -13,7 +13,7 @@ const button = (action, label, cls='') => `<button class="${cls}" data-action="$
 const safe = value => String(value ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 let bank, questionsById;
 function indexBank() {
-  bank = [...builtIn,...state.custom];
+  bank = [...builtIn,...state.custom,...expandExamPapers(state.pastPapers)];
   questionsById = new Map(bank.map(q=>[q.id,q]));
 }
 indexBank();
@@ -84,7 +84,7 @@ function home() {
   show('home',`<section class="hero"><p class="tag">目标 425+ · 争取 440</p><p>距离考试</p><h1 class="deadline">${countdown()}</h1><p>今晚 4 小时，先攻仔细阅读和长篇匹配。</p>${button('sprint','一键进入今晚冲刺','full')}</section>
   <section class="panel stats" aria-label="学习进度"><span><b>${seen}/${bank.length}</b>刷题进度</span><span><b>${score===null?'—':score+'%'}</b>正确率</span><span><b>${pending().length}</b>待复习错题</span></section>
   ${sprintDashboard()}
-  <section class="panel"><h2>训练入口</h2><div class="grid">${[['start','立即刷题'],['vocab','高频刷题'],['listen','听力专项'],['write','作文审题'],['errors','错题重练'],['quick','考前速记'],['mock','限时模拟'],['read','阅读专项'],['translate','翻译专项'],['bed','睡前复习'],['sources','真题与官方资料']].map(([a,b])=>button(a,b,'shortcut')).join('')}</div></section>
+  <section class="panel"><h2>训练入口</h2><div class="grid">${[['start','立即刷题'],['vocab','高频刷题'],['listen','听力专项'],['write','作文审题'],['errors','错题重练'],['quick','考前速记'],['mock','限时模拟'],['read','阅读专项'],['translate','翻译专项'],['bed','睡前复习'],['exam','历年真题题库'],['sources','官方样卷与资料']].map(([a,b])=>button(a,b,'shortcut')).join('')}</div></section>
   <p class="footer muted">原创四级模拟 · 考试倒计时按北京时间 12 月 12 日 09:00 计算</p>`);
   timer=setInterval(()=>{
     document.querySelector('.deadline').textContent=countdown();
@@ -97,7 +97,8 @@ function ordered(items) {
     Number(Boolean(get(a.id).attempts))-Number(Boolean(get(b.id).attempts)) || get(b.id).misses-get(a.id).misses);
 }
 function start(items,title,mock=false,options={}) {
-  if(!items.length || !items[0]) return;
+  items=items.filter(q=>q&&(!q.past||canPractice(q)));
+  if(!items.length) return;
   session={items,title,index:0,attempts:0,right:0,response:null,mock,added:new Set(),...options};
   question();
 }
@@ -145,6 +146,8 @@ function question(move=true) {
   const q=session.items[session.index];
   const response=session.response;
   const answered=response!==null;
+  const showChinese=!q.past||state.examBilingual;
+  const openAnswer=q.cat==='translate'||q.past?.part==='writing';
   const audio=q.audio ? `<audio controls preload="none" src="${safe(q.audio)}" aria-label="${safe(q.title || q.prompt)}音频"></audio>`
     : q.cat==='vocab' || q.script ? button('speak','播放发音')+'<span id="speechStatus" class="muted" role="status"></span>' : '';
   const intro=q.cat==='listen'
@@ -152,28 +155,33 @@ function question(move=true) {
     : q.paragraphs ? readingPassage(q,answered)
     : q.cat==='vocab' ? `${audio}<p class="muted">${safe(q.instruction || '选出正确选项。')}</p>` : '';
   const options=q.options ? q.options.map((option,i)=>`<button lang="${q.optionLang}" ${answered?'disabled':''} class="option ${answered&&i===q.answer?'right':answered&&i===response?'wrong':''}" data-action="answer:${i}">${alphabet[i]}. ${safe(option)}</button>`).join('') : '';
-  const draft = q.cat==='translate' ? `<label for="draft">写下你的译文</label><textarea id="draft" data-draft="${safe(q.id)}" placeholder="输入英文译文，也可先在心里翻译"></textarea>` : '';
+  const draft = openAnswer ? `<label for="draft">${q.cat==='translate'?'写下你的译文':'先写出你理解的写作任务'}</label><textarea id="draft" data-draft="${safe(q.id)}"></textarea>` : '';
   const right= q.options ? response===q.answer : response==='know';
   const reasons=q.options ? `<section class="analysis"><h3>逐项解析</h3>
-    <p><strong>题干中译</strong>　${safe(q.promptZh)}</p>
-    <ol class="explanations">${q.options.map((option,i)=>`<li><strong>${alphabet[i]}. ${safe(q.optionsZh[i])} · ${i===q.answer?'正确':'错误'}</strong><p>${safe(q.optionsReasons[i])}</p></li>`).join('')}</ol></section>` : '';
+    ${showChinese&&q.promptZh?`<p><strong>题干中译</strong>　${safe(q.promptZh)}</p>`:''}
+    <ol class="explanations">${q.options.map((option,i)=>`<li><strong>${alphabet[i]}. ${safe(showChinese&&q.optionsZh[i] || option)} · ${i===q.answer?'正确':'错误'}</strong>
+    ${q.optionsReasons[i]?`<p>${safe(q.optionsReasons[i])}</p>`:''}</li>`).join('')}</ol>
+    ${q.past&&!q.optionsReasons.length?'<p>此原始资料未提供逐项解析。</p>':''}</section>` : '';
   const readingNotes=q.paragraphs ? `${evidenceNotes(q)}
-    <details><summary>全文翻译</summary>${q.paragraphTranslations.map((p,i)=>`<p>${alphabet[i]}. ${safe(p)}</p>`).join('')}</details>
+    ${showChinese&&q.paragraphTranslations.length?`<details><summary>全文翻译</summary>${q.paragraphTranslations.map((p,i)=>`<p>${alphabet[i]}. ${safe(p)}</p>`).join('')}</details>`:''}
     ${q.keywords?.length?`<details><summary>重点单词与短语</summary><ul>${q.keywords.map(([word,meaning],i)=>`<li><strong lang="en">${safe(word)}</strong>　${safe(meaning)} <button data-action="term:${i}" aria-pressed="${savedTerm(word,meaning)}">${savedTerm(word,meaning)?'已收藏':'收藏生词'}</button></li>`).join('')}</ul></details>`:''}
     ${q.sentence?`<details><summary>长难句解析</summary><p lang="en">${safe(q.sentence)}</p><p>${safe(q.grammar)}</p></details>`:''}` : '';
   const feedback=answered ? `<div id="feedback" tabindex="-1" class="feedback ${response==='reveal'?'':right?'right':'wrong'}">
-  <h3>${q.options ? right?'答对了':response==='unknown'?'已标为不认识':response==='know'?'已标为认识':'正确答案 '+alphabet[q.answer] : '参考译文'}</h3>
-  ${q.model?`<p lang="en">${safe(q.model)}</p>`:''}${q.explanation?`<p>${safe(q.explanation)}</p>`:''}
+  ${q.past?`<div class="row between">${button('examBilingual',showChinese?'中英对照 已开':'中英对照 已关')}</div>`:''}
+  <h3>${q.options ? right?'答对了':response==='unknown'?'已标为不认识':response==='know'?'已标为认识':'正确答案 '+alphabet[q.answer] : q.cat==='write'?'作文审题参考':'参考译文'}</h3>
+  ${q.past?.part==='writing'&&showChinese&&q.promptZh?`<p>${safe(q.promptZh)}</p>`:''}
+  ${q.past?.part==='writing'&&!q.promptZh&&!q.explanation&&!q.model?'<p>导入资料暂未附中文审题讲解。</p>':''}
+  ${q.model?`<p lang="en">${safe(q.model)}</p>`:''}${q.explanation?`<p>${safe(q.explanation)}</p>`:''}${q.noteOrigin?`<small>${safe(q.noteOrigin)}</small>`:''}
   ${q.script?`<p>答案定位 <mark lang="en">${safe(q.location)}</mark></p><details><summary>听力原文与中文翻译</summary><p class="long" lang="en">${safe(q.script)}</p><p class="long">${safe(q.translation)}</p></details>`:''}
   ${readingNotes}${reasons}${q.cat==='write'&&!q.custom?writingNotes(q):''}${!right&&response!=='reveal'?causePicker(q):''}</div>`:'';
-  const actions = q.cat==='translate' && response==='reveal'
+  const actions = openAnswer && response==='reveal'
     ? button('judge:know','掌握了','primary')+button('judge:unknown','还需练习')
     : answered ? button('next',session.index===session.items.length-1?'完成本轮':'下一题','primary full')
-    : q.cat==='translate' ? button('judge:reveal','查看参考译文','primary full')
+    : openAnswer ? button('judge:reveal',q.cat==='translate'?'查看参考译文':'提交审题，查看讲解','primary full')
     : q.cat==='vocab'&&!session.mock&&!get(q.id).due ? button('judge:know','认识')+button('judge:unknown','不认识') : '';
   const favorite=state.favorites.includes(q.id);
-  show('question',`<section class="panel"><div class="question-meta ${timed?'timed-meta':''}"><span>${session.title} · ${session.index+1}/${session.items.length} <small>${q.isPastExam?'用户导入真题':q.custom?'自建题':'原创模拟'}</small></span>${timed?'<strong id="clock" class="deadline" aria-label="剩余时间"></strong>':''}</div>
-  ${drillNav()}${q.focus?`<p class="muted">${readingTypes[q.focus.type]}</p>` : ''}
+  show('question',`<section class="panel"><div class="question-meta ${timed?'timed-meta':''}"><span>${session.title} · ${session.index+1}/${session.items.length} <small>${q.past?'个人导入原卷':q.isPastExam?'用户导入真题':q.custom?'自建题':'原创模拟'}</small></span>${timed?'<strong id="clock" class="deadline" aria-label="剩余时间"></strong>':''}</div>
+  ${drillNav()}${q.past?`<p class="muted">${examLabel(q.past)} · ${examParts[q.past.part]} · 原题第 ${q.number} 题<br>${q.sourceUrl?'来源链接由导入者提供':'来源未核实'} · ${q.past.confirmed?'已自行核对':'答案未独立核实'}</p>`:''}${q.focus?`<p class="muted">${readingTypes[q.focus.type]}</p>` : ''}
   ${q.title?`<h2>${safe(q.title)}</h2>`:''}${q.source?`<p class="muted source-link">来源　${q.sourceUrl?`<a href="${safe(q.sourceUrl)}" target="_blank" rel="noopener noreferrer">${safe(q.source)}</a>`:safe(q.source)}</p>`:''}
   <div class="row between"><span class="muted">${get(q.id).due?`待复习 · 连续答对 ${get(q.id).streak || 0}/3`:''}</span><button class="favorite" data-action="favorite" aria-pressed="${favorite}">${favorite?'已收藏':'收藏本题'}</button></div>
   ${intro}<div class="row between" id="questionStart">${q.paragraphs?button(answered?'paragraph:evidence':'paragraph','看原文'):''}</div><p class="en" lang="${q.cat==='translate'?'zh-CN':'en'}"><strong>${safe(q.prompt)}</strong></p>${draft}${options}${feedback}<div class="actions">${actions}</div>
@@ -224,7 +232,7 @@ function nextQuestion() {
   show('done',`<section class="panel"><h1>本轮完成</h1><p>掌握或答对 ${session.right}/${session.attempts} 次 · 待复习 ${pending().length} 题</p><div class="actions">${button('start','继续刷题','primary')}${button('errors','只刷错题')}${button('home','回到首页')}</div></section>`);
 }
 function library() {
-  show('all',`<section class="panel"><h1>专项训练</h1><div class="grid">${categories.map(cat=>button(cat,`${labels[cat]} · ${bank.filter(q=>q.cat===cat).length}题`,'shortcut')).join('')}${button('template','作文模板','shortcut')}${button('translateNotes','翻译句型','shortcut')}${button('mock','限时模拟','shortcut')}${button('sources','真题与官方资料','shortcut')}${button('import','添加题目','shortcut')}</div></section>
+  show('all',`<section class="panel"><h1>专项训练</h1><div class="grid">${categories.map(cat=>button(cat,`${labels[cat]} · ${bank.filter(q=>q.cat===cat).length}题`,'shortcut')).join('')}${button('template','作文模板','shortcut')}${button('translateNotes','翻译句型','shortcut')}${button('mock','限时模拟','shortcut')}${button('exam','历年真题题库','shortcut')}${button('sources','官方样卷与资料','shortcut')}${button('import','添加题目','shortcut')}</div></section>
   <section class="panel"><h2>练习方式</h2><div class="grid">${button('fresh','新题优先','shortcut')}${button('random','随机刷题','shortcut')}${button('unlearned','未掌握词汇','shortcut')}${button('favorites','收藏题目','shortcut')}</div></section>`);
 }
 function readingMenu() {
@@ -251,7 +259,7 @@ function sources() {
     </div>
     <p>内置题库为原创四级模拟题。如你有合法使用的真题，可在「添加题目」里录入题目、年份、场次和来源。导入后会显示「用户导入真题」。</p>
     <p>官方样卷提供听力录音稿，所列入口没有经核实的原始音频。</p>
-    ${button('import','添加有来源的题目','primary full')}</section>`);
+    ${button('exam','查看历年原卷入口与个人题库','primary full')}</section>`);
 }
 function notes() {
   show('quick',`<section class="panel"><h1>考前速记</h1><div class="stack">
@@ -354,6 +362,9 @@ document.addEventListener('click',event=>{
   const [name,value]=action.split(':');
   const routes={
     home,all:library,errors,quick:notes,template:templates,translateNotes:translationNotes,
+    exam:examDesk,examImport:()=>examImport(value),examSave:persistExam,examSingle:()=>examSingle(value),
+    examRandom:()=>examPractice('random'),examNew:()=>examPractice('new'),examTimed:()=>examPractice('timed'),
+    examRedo:()=>examPractice('redo'),examBilingual:()=>{state.examBilingual=!state.examBilingual;save();question(false);},
     sprint:sprintMenu,drill:()=>beginDrill(value),finishDrill:()=>finishDrill(session.drill),jump:()=>jumpQuestion(Number(value)),
     focus:()=>focusPractice(value),writingBlock,listeningBlock,
     paragraph:()=>openPassage(value),backQuestion:()=>document.querySelector('#questionStart').scrollIntoView({block:'start'}),
